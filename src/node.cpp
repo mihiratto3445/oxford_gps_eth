@@ -484,7 +484,7 @@ static inline void handlePacket(const Packet *packet, ros::Publisher &pub_fix, r
 
     nav_msgs::Odometry msg_odom;
     msg_odom.header.stamp = stamp;
-    msg_odom.header.frame_id = "utm";
+    msg_odom.header.frame_id = "UTM_" + utm_zone;
     msg_odom.child_frame_id = frame_id_odom;
     msg_odom.pose.pose.position.x = utm_x;
     msg_odom.pose.pose.position.y = utm_y;
