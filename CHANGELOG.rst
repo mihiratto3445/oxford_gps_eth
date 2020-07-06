@@ -2,8 +2,8 @@
 Changelog for package oxford_gps_eth
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
-Forthcoming
------------
+1.2.0 (2020-07-06)
+------------------
 * Use setuptools instead of distutils for python
   http://wiki.ros.org/noetic/Migration#Setuptools_instead_of_Distutils
 * Increase CMake minimum version to 3.0.2 to avoid warning about CMP0048
