@@ -232,7 +232,7 @@ class RosInterface:
         self.broadcast_port = rospy.get_param('~broadcast_port', default=50472)
 
         self.gga_timer = rospy.Timer(rospy.Duration(5.0), self.gga_timer_cb)
-        rospy.Subscriber('gps/gga', String, self.recv_gga)
+        rospy.Subscriber('nmea', String, self.recv_gga)
 
         self.gga_msg = ''
         self.workers = start_threads(self.caster_ip, self.caster_port, self.mountpoint, self.username, self.password, self.broadcast_ip, self.broadcast_port)

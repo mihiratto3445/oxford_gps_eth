@@ -524,10 +524,9 @@ int main(int argc, char **argv)
 
   // Subscribers
   ros::NodeHandle nh;
-  g_sub_fix = nh.subscribe("gps/fix", 2, recvGpsFix);
-  g_sub_vel = nh.subscribe("gps/vel", 2, recvGpsVel);
-  g_sub_imu = nh.subscribe("imu/data", 2, recvImuData);
+  g_sub_fix = nh.subscribe("fix", 2, recvGpsFix);
+  g_sub_vel = nh.subscribe("vel", 2, recvGpsVel);
+  g_sub_imu = nh.subscribe("imu", 2, recvImuData);
 
   return RUN_ALL_TESTS();
 }
-

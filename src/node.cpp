@@ -550,14 +550,14 @@ int main(int argc, char **argv)
   sockaddr_in sock;
   if (openSocket(interface, ip_addr, port, &fd, &sock)) {
     // Setup Publishers
-    ros::Publisher pub_fix = node.advertise<sensor_msgs::NavSatFix>("gps/fix", 2);
-    ros::Publisher pub_vel = node.advertise<geometry_msgs::TwistWithCovarianceStamped>("gps/vel", 2);
-    ros::Publisher pub_imu = node.advertise<sensor_msgs::Imu>("imu/data", 2);
-    ros::Publisher pub_odom = node.advertise<nav_msgs::Odometry>("gps/odom", 2);
-    ros::Publisher pub_pos_type = node.advertise<std_msgs::String>("gps/pos_type", 2);
-    ros::Publisher pub_nav_status = node.advertise<std_msgs::String>("gps/nav_status", 2);
-    ros::Publisher pub_gps_time_ref = node.advertise<sensor_msgs::TimeReference>("gps/time_ref", 2);
-    ros::Publisher pub_gga = node.advertise<std_msgs::String>("gps/gga", 2);
+    ros::Publisher pub_fix = node.advertise<sensor_msgs::NavSatFix>("fix", 2);
+    ros::Publisher pub_vel = node.advertise<geometry_msgs::TwistWithCovarianceStamped>("vel", 2);
+    ros::Publisher pub_imu = node.advertise<sensor_msgs::Imu>("imu", 2);
+    ros::Publisher pub_odom = node.advertise<nav_msgs::Odometry>("odom", 2);
+    ros::Publisher pub_pos_type = node.advertise<std_msgs::String>("pos_type", 2);
+    ros::Publisher pub_nav_status = node.advertise<std_msgs::String>("nav_status", 2);
+    ros::Publisher pub_gps_time_ref = node.advertise<sensor_msgs::TimeReference>("time_ref", 2);
+    ros::Publisher pub_gga = node.advertise<std_msgs::String>("nmea", 2);
 
     // Variables
     Packet packet;
