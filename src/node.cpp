@@ -532,6 +532,12 @@ int main(int argc, char **argv)
   std::string frame_id_odom = "base_footprint";
   priv_nh.getParam("frame_id_odom", frame_id_odom);
 
+  std::string receiver_name_list;
+  priv_nh.getParam("receiver_name_list", receiver_name_list);
+
+  std::string receiver_ip_list;
+  priv_nh.getParam("receiver_ip_list", receiver_ip_list);
+
   if (port > UINT16_MAX) {
     ROS_ERROR("Port %u greater than maximum value of %u", port, UINT16_MAX);
   }
@@ -548,31 +554,76 @@ int main(int argc, char **argv)
 
   int fd;
   sockaddr_in sock;
+  std::map<std::string, bool> first;
   if (openSocket(interface, ip_addr, port, &fd, &sock)) {
     // Setup Publishers
-    ros::Publisher pub_fix = node.advertise<sensor_msgs::NavSatFix>("fix", 2);
-    ros::Publisher pub_vel = node.advertise<geometry_msgs::TwistWithCovarianceStamped>("vel", 2);
-    ros::Publisher pub_imu = node.advertise<sensor_msgs::Imu>("imu", 2);
-    ros::Publisher pub_odom = node.advertise<nav_msgs::Odometry>("odom", 2);
-    ros::Publisher pub_pos_type = node.advertise<std_msgs::String>("pos_type", 2);
-    ros::Publisher pub_nav_status = node.advertise<std_msgs::String>("nav_status", 2);
-    ros::Publisher pub_gps_time_ref = node.advertise<sensor_msgs::TimeReference>("time_ref", 2);
-    ros::Publisher pub_gga = node.advertise<std_msgs::String>("nmea", 2);
+    std::map<std::string, ros::Publisher> pub_fix;
+    std::map<std::string, ros::Publisher> pub_vel;
+    std::map<std::string, ros::Publisher> pub_imu;
+    std::map<std::string, ros::Publisher> pub_odom;
+    std::map<std::string, ros::Publisher> pub_pos_type;
+    std::map<std::string, ros::Publisher> pub_nav_status;
+    std::map<std::string, ros::Publisher> pub_gps_time_ref;
+    std::map<std::string, ros::Publisher> pub_gga;
+
+    if (receiver_name_list.length()) {
+      std::stringstream info_ss;
+      info_ss << "Listening for specific receivers: ";
+      std::stringstream name_ss(receiver_name_list);
+      std::stringstream ip_ss(receiver_ip_list);
+      std::string name;
+      while (name_ss >> name) {
+        std::string receiver_ip;
+        ip_ss >> receiver_ip;
+        info_ss << name << " (" << receiver_ip << "), ";
+
+        ros::NodeHandle receiver_nh(node, name);
+        pub_fix[receiver_ip] = receiver_nh.advertise<sensor_msgs::NavSatFix>("fix", 2);
+        pub_vel[receiver_ip] = receiver_nh.advertise<geometry_msgs::TwistWithCovarianceStamped>("vel", 2);
+        pub_imu[receiver_ip] = receiver_nh.advertise<sensor_msgs::Imu>("imu", 2);
+        pub_odom[receiver_ip] = receiver_nh.advertise<nav_msgs::Odometry>("odom", 2);
+        pub_pos_type[receiver_ip] = receiver_nh.advertise<std_msgs::String>("pos_type", 2);
+        pub_nav_status[receiver_ip] = receiver_nh.advertise<std_msgs::String>("nav_status", 2);
+        pub_gps_time_ref[receiver_ip] = receiver_nh.advertise<sensor_msgs::TimeReference>("time_ref", 2);
+        pub_gga[receiver_ip] = receiver_nh.advertise<std_msgs::String>("nmea", 2);
+        first[receiver_ip] = true;
+      }
+
+      ROS_INFO_STREAM(info_ss.str());
+    } else {
+      pub_fix[""] = node.advertise<sensor_msgs::NavSatFix>("fix", 2);
+      pub_vel[""] = node.advertise<geometry_msgs::TwistWithCovarianceStamped>("vel", 2);
+      pub_imu[""] = node.advertise<sensor_msgs::Imu>("imu", 2);
+      pub_odom[""] = node.advertise<nav_msgs::Odometry>("odom", 2);
+      pub_pos_type[""] = node.advertise<std_msgs::String>("pos_type", 2);
+      pub_nav_status[""] = node.advertise<std_msgs::String>("nav_status", 2);
+      pub_gps_time_ref[""] = node.advertise<sensor_msgs::TimeReference>("time_ref", 2);
+      pub_gga[""] = node.advertise<std_msgs::String>("nmea", 2);
+      first[""] = true;
+    }
 
     // Variables
     Packet packet;
     sockaddr source;
-    bool first = true;
 
     // Loop until shutdown
     while (ros::ok()) {
       if (readSocket(fd, 10, &packet, sizeof(packet), &source) >= sizeof(packet)) {
         if (validatePacket(&packet)) {
-          if (first) {
-            first = false;
-            ROS_INFO("Connected to Oxford GPS at %s:%u", inet_ntoa(((sockaddr_in*)&source)->sin_addr), htons(((sockaddr_in*)&source)->sin_port));
+          std::string receiver_ip;
+          if (receiver_name_list.length()) {
+            receiver_ip = inet_ntoa(((sockaddr_in*)&source)->sin_addr);
           }
-          handlePacket(&packet, pub_fix, pub_vel, pub_imu, pub_odom, pub_pos_type, pub_nav_status, pub_gps_time_ref, pub_gga, frame_id_gps, frame_id_vel, frame_id_odom);
+          
+          if (first.find(receiver_ip) == first.end()) {
+            ROS_WARN_STREAM_THROTTLE(0.5, "Received NCOM packet from unexpected IP: " << receiver_ip);
+          } else {
+            if (first[receiver_ip]) {
+              first[receiver_ip] = false;
+              ROS_INFO("Connected to Oxford GPS at %s:%u", inet_ntoa(((sockaddr_in*)&source)->sin_addr), htons(((sockaddr_in*)&source)->sin_port));
+            }
+            handlePacket(&packet, pub_fix[receiver_ip], pub_vel[receiver_ip], pub_imu[receiver_ip], pub_odom[receiver_ip], pub_pos_type[receiver_ip], pub_nav_status[receiver_ip], pub_gps_time_ref[receiver_ip], pub_gga[receiver_ip], frame_id_gps, frame_id_vel, frame_id_odom);
+          }
         }
       }
 

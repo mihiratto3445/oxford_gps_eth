@@ -4,6 +4,8 @@
   <arg name="output" default="screen" /> <!-- screen/log -->
   <arg name="required" default="true" />
   <arg name="respawn" default="false" />
+  <arg name="receiver_name_list" default="" />
+  <arg name="receiver_ip_list" default="" />
 
   <!-- Node parameters -->
   <arg name="interface"     default="" />
@@ -21,6 +23,8 @@
     <param name="frame_id_gps"  value="$(arg frame_id_gps)" />
     <param name="frame_id_vel"  value="$(arg frame_id_vel)" />
     <param name="frame_id_odom" value="$(arg frame_id_odom)" />
+    <param name="receiver_name_list" value="$(arg receiver_name_list)" />
+    <param name="receiver_ip_list" value="$(arg receiver_ip_list)" />
   </node>
 
 </launch>
