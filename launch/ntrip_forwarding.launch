@@ -11,7 +11,7 @@
   <node pkg="oxford_gps_eth" type="ntrip_forwarding.py" name="ntrip_forwarding" output="$(arg output)">
     <param name="broadcast_port" value="$(arg broadcast_port)" />
     <param name="broadcast_ip" value="$(arg broadcast_ip)" />
-    <remap from="gga" to="$(arg gga_topic)" />
+    <remap from="nmea" to="$(arg gga_topic)" />
     <rosparam file="$(arg ntrip_credentials)" />
   </node>
 
