@@ -39,7 +39,7 @@ set_target_properties(${PROJECT_NAME}_gps_node PROPERTIES OUTPUT_NAME gps_node P
 install(TARGETS ${PROJECT_NAME}_gps_node
         RUNTIME DESTINATION ${CATKIN_PACKAGE_BIN_DESTINATION}
 )
-install(DIRECTORY launch
+install(DIRECTORY launch yaml
         DESTINATION ${CATKIN_PACKAGE_SHARE_DESTINATION}
 )
 

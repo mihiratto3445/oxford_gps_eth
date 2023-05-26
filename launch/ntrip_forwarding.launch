@@ -4,7 +4,7 @@
   <arg name="broadcast_port"    default="50472" />
   <arg name="broadcast_ip"      default="195.0.0.255" />
   <arg name="gga_topic"         default="nmea" />
-  <arg name="ntrip_credentials" default="$(find oxford_gps_eth)/dummy_credentials.yaml" />
+  <arg name="ntrip_credentials" default="$(find oxford_gps_eth)/yaml/dummy_credentials.yaml" />
   <arg name="output"            default="screen" /> <!-- screen/log -->
 
   <!-- Start the node -->
