@@ -1,7 +1,7 @@
 /*********************************************************************
  * Software License Agreement (BSD License)
  *
- *  Copyright (c) 2015-2019, Dataspeed Inc.
+ *  Copyright (c) 2015-2020, Dataspeed Inc.
  *  All rights reserved.
  *
  *  Redistribution and use in source and binary forms, with or without
@@ -53,8 +53,12 @@
 // UTM conversion
 #include <gps_common/conversions.h>
 
+// Sockets, GGA, covariance and other helpers
+#include "ncom_utils.h"
+
 // Ethernet
 #include <arpa/inet.h>
+#include <netinet/in.h>
 
 // UINT16_MAX is not defined by default in Ubuntu Saucy
 #ifndef UINT16_MAX
@@ -63,61 +67,6 @@
 
 // GPS time to UTC time
 ros::Time g_gps_utc_time;
-#define GPS_LEAP_SECONDS 18         // Offset to account for UTC leap seconds (need to increment when UTC changes)
-#define GPS_EPOCH_OFFSET 315964800  // Offset to account for GPS / UTC epoch difference
-
-
-static inline bool openSocket(const std::string &interface, const std::string &ip_addr, uint16_t port, int *fd_ptr, sockaddr_in *sock_ptr)
-{
-  // Create UDP socket
-  int fd;
-  fd = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
-  if (fd != -1) {
-    if (interface.length()) {
-      if (!setsockopt(fd, SOL_SOCKET, SO_BINDTODEVICE, interface.c_str(), interface.length()) == 0) {
-        close(fd);
-        return false;
-      }
-    }
-    memset(sock_ptr, 0, sizeof(sockaddr_in));
-    sock_ptr->sin_family = AF_INET;
-    sock_ptr->sin_port = htons(port);
-    if (!inet_aton(ip_addr.c_str(), &sock_ptr->sin_addr)) {
-      sock_ptr->sin_addr.s_addr = INADDR_ANY; // Invalid address, use ANY
-    }
-    if (bind(fd, (sockaddr*)sock_ptr, sizeof(sockaddr)) == 0) {
-      *fd_ptr = fd;
-      return true;
-    }
-  }
-  return false;
-}
-
-static inline int readSocket(int fd, unsigned int timeout, void *data, size_t size, sockaddr *source_ptr = NULL)
-{
-  if (fd >= 0) {
-    fd_set fds;
-    FD_ZERO(&fds);
-    FD_SET(fd, &fds);
-
-    // Set up timeout
-    struct timeval tv;
-    tv.tv_sec = timeout / 1000;
-    tv.tv_usec = (timeout * 1000) % 1000000;
-
-    if (select(fd + 1, &fds, NULL, NULL, &tv) > 0) {
-      socklen_t socklen = source_ptr ? sizeof(*source_ptr) : 0;
-      socklen_t *socklen_ptr = source_ptr ? &socklen : NULL;
-      return recvfrom(fd, data, size, 0, source_ptr, socklen_ptr);
-    }
-
-    // Timeout
-    return 0;
-  }
-  return -1;
-}
-
-static inline double SQUARE(double x) { return x * x; }
 
 #ifndef OXFORD_DISPLAY_INFO
 #define OXFORD_DISPLAY_INFO 0
@@ -181,65 +130,6 @@ static inline void mapLookup(const std::map<uint8_t, std::string>& map, uint8_t 
   } else {
     val = "UNKNOWN";
   }
-}
-
-static inline double getZoneMeridian(const std::string& utm_zone)
-{
-  int zone_number = std::atoi(utm_zone.substr(0,2).c_str());
-  return (zone_number == 0) ? 0.0 : (zone_number - 1) * 6.0 - 177.0;
-}
-
-static inline double toUtcTime(uint32_t gps_minutes, uint16_t gps_ms)
-{
-  return GPS_EPOCH_OFFSET - GPS_LEAP_SECONDS + 60.0 * (double)gps_minutes + 0.001 * (double)gps_ms;
-}
-
-static inline void generateGGAString(double latitude, double longitude, double altitude, const ros::Time& utc_time, std::string& gga_msg)
-{
-  std::stringstream msg;
-  std::stringstream gga_payload;
-
-  int lat_deg = (int)fabs(latitude);
-  float lat_min = 60.0 * fmod(fabs(latitude), 1.0);
-  int lon_deg = (int)fabs(longitude);
-  float lon_min = 60.0 * fmod(fabs(longitude), 1.0);
-
-  double utc_timestamp = utc_time.toSec();
-  uint8_t utc_hours = (uint8_t)(fmod(utc_timestamp / 3600.0, 24.0));
-  uint8_t utc_minutes = (uint8_t)(60.0 * fmod(utc_timestamp / 3600.0, 1.0));
-  uint8_t utc_secs = (uint8_t)(3600.0 * fmod(utc_timestamp / 3600.0, 24.0) - 3600.0 * utc_hours - 60.0 * utc_minutes);
-
-  gga_payload.precision(3);
-  gga_payload << std::setfill('0');
-  gga_payload << "GPGGA," << std::setw(2) << (int)utc_hours << std::setw(2) << (int)utc_minutes << std::setw(2) << (int)utc_secs << ",";
-  gga_payload << std::setw(2) << lat_deg << std::fixed << std::setw(6) << lat_min;
-
-  if (latitude > 0) {
-    gga_payload << ",N,";
-  } else {
-    gga_payload << ",S,";
-  }
-
-  gga_payload << std::setw(3) << lon_deg << std::fixed << std::setw(6) << lon_min;
-  if (longitude > 0) {
-    gga_payload << ",E,";
-  } else {
-    gga_payload << ",W,";
-  }
-
-  gga_payload.precision(1);
-  gga_payload << "1,4,1.5,";
-  gga_payload << std::setfill('0');
-  gga_payload << std::fixed << std::setw(4) << altitude;
-  gga_payload << ",M,0,M,,";
-
-  uint8_t checksum = 0;
-  for (size_t i = 0; i < gga_payload.str().size(); i++) {
-    checksum ^= gga_payload.str()[i];
-  }
-
-  msg << "$" << gga_payload.str() << "*" << std::hex << std::setfill('0') << std::setw(2) << std::uppercase << (int)checksum << "\r\n";
-  gga_msg = msg.str();
 }
 
 static inline void handlePacket(const Packet *packet, ros::Publisher &pub_fix, ros::Publisher &pub_vel,
@@ -362,7 +252,7 @@ static inline void handlePacket(const Packet *packet, ros::Publisher &pub_fix, r
         orientation_stddev[1] = (double)packet->chan.chan5.acc_pitch * 1e-5;
         orientation_stddev[2] = (double)packet->chan.chan5.acc_heading * 1e-5;
         orientation_covariance_type = sensor_msgs::NavSatFix::COVARIANCE_TYPE_DIAGONAL_KNOWN;
-        OXTS_INFO("Velocity accuracy: Heading: %frad, Pitch: %frad, Roll: %frad",
+        OXTS_INFO("Orientation accuracy: Heading: %frad, Pitch: %frad, Roll: %frad",
                   (double)packet->chan.chan5.acc_heading * 1e-5,
                   (double)packet->chan.chan5.acc_pitch * 1e-5,
                   (double)packet->chan.chan5.acc_roll * 1e-5);
@@ -395,7 +285,11 @@ static inline void handlePacket(const Packet *packet, ros::Publisher &pub_fix, r
   mapLookup(NAV_STATUS_MAP, packet->nav_status, str_msg.data);
   pub_nav_status.publish(str_msg);
 
-  if (packet->nav_status == 4) {
+  const bool position_valid = isPositionValid(packet->latitude, packet->longitude, packet->altitude);
+
+  if (packet->nav_status == 4 && !position_valid) {
+    ROS_WARN_THROTTLE(1.0, "Discarding packet with invalid position");
+  } else if (packet->nav_status == 4) {
     // Convert lat/lon into UTM x, y, and zone
     double utm_x;
     double utm_y;
@@ -404,12 +298,12 @@ static inline void handlePacket(const Packet *packet, ros::Publisher &pub_fix, r
 
     // Generate GPGGA message to send to NTRIP casters that require it to maintain a connection
     std_msgs::String gga_msg;
-    generateGGAString(180.0 / M_PI * packet->latitude, 180.0 / M_PI * packet->longitude, packet->altitude, g_gps_utc_time, gga_msg.data);
+    generateGGAString(180.0 / M_PI * packet->latitude, 180.0 / M_PI * packet->longitude, packet->altitude, g_gps_utc_time.toSec(), gga_msg.data);
     pub_gga.publish(gga_msg);
 
     // Compute convergence angle and heading in ENU and UTM grid
     double central_meridian = M_PI / 180.0 * getZoneMeridian(utm_zone);
-    double convergence_angle = atan(tan(packet->longitude - central_meridian) * sin(packet->latitude));
+    double convergence_angle = convergenceAngle(packet->latitude, packet->longitude, central_meridian);
     double enu_heading = M_PI_2 - (double)packet->heading * 1e-6;
     double grid_heading = enu_heading + convergence_angle;
 
@@ -470,17 +364,15 @@ static inline void handlePacket(const Packet *packet, ros::Publisher &pub_fix, r
     }
     pub_imu.publish(msg_imu);
 
-    // Project position standard deviations into UTM frame, accounting for convergence angle
-    double std_east = position_stddev[0];
-    double std_north = position_stddev[1];
-    double std_x = std_east  * cos(convergence_angle) - std_north * sin(convergence_angle);
-    double std_y = std_north * sin(convergence_angle) + std_east  * cos(convergence_angle);
+    // Rotate the ENU position covariance into the UTM grid (rotation by the convergence angle,
+    // the same rotation applied to the heading above)
+    const Covariance2D pose_cov = rotateDiagCovariance(SQUARE(position_stddev[0]), SQUARE(position_stddev[1]),
+                                                       convergence_angle);
 
-    // Project velocity standard deviations into local frame
-    double std_east_vel = velocity_stddev[0];
-    double std_north_vel = velocity_stddev[1];
-    double std_x_vel =  std_east_vel * cos(enu_heading) + std_north_vel * sin(enu_heading);
-    double std_y_vel = -std_east_vel * cos(enu_heading) + std_north_vel * sin(enu_heading);
+    // Rotate the ENU velocity covariance into the vehicle frame (rotation by -heading,
+    // the same rotation applied to local_x_vel / local_y_vel above)
+    const Covariance2D twist_cov = rotateDiagCovariance(SQUARE(velocity_stddev[0]), SQUARE(velocity_stddev[1]),
+                                                        -enu_heading);
 
     nav_msgs::Odometry msg_odom;
     msg_odom.header.stamp = stamp;
@@ -490,16 +382,20 @@ static inline void handlePacket(const Packet *packet, ros::Publisher &pub_fix, r
     msg_odom.pose.pose.position.y = utm_y;
     msg_odom.pose.pose.orientation = tf::createQuaternionMsgFromYaw(grid_heading);
     if (position_covariance_type > sensor_msgs::NavSatFix::COVARIANCE_TYPE_UNKNOWN) {
-      msg_odom.pose.covariance[0*6 + 0] = SQUARE(std_x);
-      msg_odom.pose.covariance[1*6 + 1] = SQUARE(std_y);
+      msg_odom.pose.covariance[0*6 + 0] = pose_cov.xx;
+      msg_odom.pose.covariance[0*6 + 1] = pose_cov.xy;
+      msg_odom.pose.covariance[1*6 + 0] = pose_cov.xy;
+      msg_odom.pose.covariance[1*6 + 1] = pose_cov.yy;
       msg_odom.pose.covariance[5*6 + 5] = SQUARE(orientation_stddev[2]);
     }
     msg_odom.twist.twist.linear.x = local_x_vel;
     msg_odom.twist.twist.linear.y = local_y_vel;
     msg_odom.twist.twist.angular.z = msg_imu.angular_velocity.z;
     if (velocity_covariance_type > sensor_msgs::NavSatFix::COVARIANCE_TYPE_UNKNOWN) {
-      msg_odom.twist.covariance[0*6 + 0] = SQUARE(std_x_vel);
-      msg_odom.twist.covariance[1*6 + 1] = SQUARE(std_y_vel);
+      msg_odom.twist.covariance[0*6 + 0] = twist_cov.xx;
+      msg_odom.twist.covariance[0*6 + 1] = twist_cov.xy;
+      msg_odom.twist.covariance[1*6 + 0] = twist_cov.xy;
+      msg_odom.twist.covariance[1*6 + 1] = twist_cov.yy;
     }
     pub_odom.publish(msg_odom);
 
@@ -532,60 +428,74 @@ int main(int argc, char **argv)
   std::string frame_id_odom = "base_footprint";
   priv_nh.getParam("frame_id_odom", frame_id_odom);
 
-  if (port > UINT16_MAX) {
-    ROS_ERROR("Port %u greater than maximum value of %u", port, UINT16_MAX);
+  // Validate configuration: bad parameters are permanent errors, fail fast
+  if (!isValidPort(port)) {
+    ROS_FATAL("Port %d out of range (0-%u)", port, UINT16_MAX);
+    return 1;
+  }
+  if (!isValidIpAddress(ip_addr)) {
+    ROS_FATAL("Invalid ip_address parameter: '%s'", ip_addr.c_str());
+    return 1;
   }
 
   if (interface.length() && ip_addr.length()) {
-    ROS_INFO("Preparing to listen on interface %s port %u and IP %s", interface.c_str(), port, ip_addr.c_str());
+    ROS_INFO("Preparing to listen on interface %s port %d and IP %s", interface.c_str(), port, ip_addr.c_str());
   } else if (interface.length()) {
-    ROS_INFO("Preparing to listen on interface %s port %u", interface.c_str(), port);
+    ROS_INFO("Preparing to listen on interface %s port %d", interface.c_str(), port);
   } else if (ip_addr.length()) {
-    ROS_INFO("Preparing to listen on %s:%u", ip_addr.c_str(), port);
+    ROS_INFO("Preparing to listen on %s:%d", ip_addr.c_str(), port);
   } else {
-    ROS_INFO("Preparing to listen on port %u", port);
+    ROS_INFO("Preparing to listen on port %d", port);
   }
 
-  int fd;
-  sockaddr_in sock;
-  if (openSocket(interface, ip_addr, port, &fd, &sock)) {
-    // Setup Publishers
-    ros::Publisher pub_fix = node.advertise<sensor_msgs::NavSatFix>("gps/fix", 2);
-    ros::Publisher pub_vel = node.advertise<geometry_msgs::TwistWithCovarianceStamped>("gps/vel", 2);
-    ros::Publisher pub_imu = node.advertise<sensor_msgs::Imu>("imu/data", 2);
-    ros::Publisher pub_odom = node.advertise<nav_msgs::Odometry>("gps/odom", 2);
-    ros::Publisher pub_pos_type = node.advertise<std_msgs::String>("gps/pos_type", 2);
-    ros::Publisher pub_nav_status = node.advertise<std_msgs::String>("gps/nav_status", 2);
-    ros::Publisher pub_gps_time_ref = node.advertise<sensor_msgs::TimeReference>("gps/time_ref", 2);
-    ros::Publisher pub_gga = node.advertise<std_msgs::String>("gps/gga", 2);
-
-    // Variables
-    Packet packet;
-    sockaddr source;
-    bool first = true;
-
-    // Loop until shutdown
-    while (ros::ok()) {
-      if (readSocket(fd, 10, &packet, sizeof(packet), &source) >= sizeof(packet)) {
-        if (validatePacket(&packet)) {
-          if (first) {
-            first = false;
-            ROS_INFO("Connected to Oxford GPS at %s:%u", inet_ntoa(((sockaddr_in*)&source)->sin_addr), htons(((sockaddr_in*)&source)->sin_port));
-          }
-          handlePacket(&packet, pub_fix, pub_vel, pub_imu, pub_odom, pub_pos_type, pub_nav_status, pub_gps_time_ref, pub_gga, frame_id_gps, frame_id_vel, frame_id_odom);
-        }
-      }
-
-      // Handle callbacks
-      ros::spinOnce();
+  // Retry until the socket opens or shutdown is requested: a transient bind
+  // failure (previous instance still shutting down, network not up yet at
+  // boot) must not kill the node. SocketFd guarantees cleanup on every path.
+  SocketFd fd;
+  while (ros::ok()) {
+    fd.reset(openSocket(interface, ip_addr, port));
+    if (fd.get() >= 0) {
+      break;
     }
-
-    // Close socket
-    close(fd);
-  } else {
-    ROS_FATAL("Failed to open socket");
+    ROS_WARN("Failed to open socket, retrying in 1 second");
     ros::WallDuration(1.0).sleep();
   }
+  if (!ros::ok()) {
+    return 0;
+  }
 
+  // Setup Publishers
+  ros::Publisher pub_fix = node.advertise<sensor_msgs::NavSatFix>("gps/fix", 2);
+  ros::Publisher pub_vel = node.advertise<geometry_msgs::TwistWithCovarianceStamped>("gps/vel", 2);
+  ros::Publisher pub_imu = node.advertise<sensor_msgs::Imu>("imu/data", 2);
+  ros::Publisher pub_odom = node.advertise<nav_msgs::Odometry>("gps/odom", 2);
+  ros::Publisher pub_pos_type = node.advertise<std_msgs::String>("gps/pos_type", 2);
+  ros::Publisher pub_nav_status = node.advertise<std_msgs::String>("gps/nav_status", 2);
+  ros::Publisher pub_gps_time_ref = node.advertise<sensor_msgs::TimeReference>("gps/time_ref", 2);
+  ros::Publisher pub_gga = node.advertise<std_msgs::String>("gps/gga", 2);
+
+  // Variables
+  Packet packet;
+  sockaddr source;
+  bool first = true;
+
+  // Loop until shutdown
+  while (ros::ok()) {
+    const int bytes = readSocket(fd.get(), 10, &packet, sizeof(packet), &source);
+    if (bytes == (int)sizeof(packet)) {
+      if (validatePacket(&packet)) {
+        if (first) {
+          first = false;
+          ROS_INFO("Connected to Oxford GPS at %s:%u", inet_ntoa(((sockaddr_in*)&source)->sin_addr), ntohs(((sockaddr_in*)&source)->sin_port));
+        }
+        handlePacket(&packet, pub_fix, pub_vel, pub_imu, pub_odom, pub_pos_type, pub_nav_status, pub_gps_time_ref, pub_gga, frame_id_gps, frame_id_vel, frame_id_odom);
+      }
+    }
+
+    // Handle callbacks
+    ros::spinOnce();
+  }
+
+  // Socket closed by SocketFd destructor
   return 0;
 }

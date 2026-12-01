@@ -1,0 +1,58 @@
+# Build and test in the official ROS images, mirroring bitbucket-pipelines.yml.
+#
+# Each distro runs with `docker run` from the host instead of a job-level
+# `container:`, because GitHub's JavaScript actions (checkout) need glibc 2.28+
+# and the Kinetic (16.04) and Melodic (18.04) images are older than that.
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [master]
+  workflow_dispatch:
+
+jobs:
+  build-and-test:
+    name: ${{ matrix.distro }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        distro: [noetic, melodic, kinetic]
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build and test in ros:${{ matrix.distro }}
+        run: |
+          docker run --rm \
+            -v "$GITHUB_WORKSPACE":/ws/src/oxford_gps_eth \
+            -w /ws \
+            ros:${{ matrix.distro }} \
+            bash -c '
+              set -e
+              source /opt/ros/$ROS_DISTRO/setup.bash
+              echo "ROS_DISTRO=$ROS_DISTRO"
+              apt-get update
+              rosdep update --include-eol-distros || rosdep update
+              # The rosdep database no longer resolves python-setuptools for the
+              # Python 2 distros (Kinetic, Melodic): install it from apt instead
+              SKIP_KEYS=""
+              if [ "$ROS_PYTHON_VERSION" = "2" ]; then
+                DEBIAN_FRONTEND=noninteractive apt-get install -y python-setuptools
+                SKIP_KEYS="--skip-keys=python-setuptools"
+              fi
+              rosdep install --from-paths src --ignore-src -y $SKIP_KEYS
+              ARGS="--install -DCMAKE_BUILD_TYPE=Release -DCATKIN_ENABLE_TESTING=ON"
+              catkin_make_isolated $ARGS
+              catkin_make_isolated $ARGS --make-args tests
+              catkin_make_isolated $ARGS --make-args run_tests -j1
+              # Every test that ran passed ...
+              catkin_test_results --verbose build_isolated
+              # ... and every TEST() in tests/*.cpp actually ran (a target that was never
+              # built leaves no result file, which catkin_test_results does not notice)
+              PY=$(command -v python3 || command -v python)
+              $PY src/oxford_gps_eth/.github/scripts/check_test_results.py \
+                src/oxford_gps_eth/tests build_isolated/oxford_gps_eth/test_results
+            '
