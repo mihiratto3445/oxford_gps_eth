@@ -32,8 +32,13 @@ include_directories(
   ${catkin_INCLUDE_DIRS}
 )
 
+# Helpers shared by the node and the unit tests. Static, so the installed
+# gps_node has no extra shared library to install alongside it.
+add_library(${PROJECT_NAME}_ncom_utils STATIC src/ncom_utils.cpp)
+target_link_libraries(${PROJECT_NAME}_ncom_utils ${catkin_LIBRARIES})
+
 add_executable(${PROJECT_NAME}_gps_node src/node.cpp)
-target_link_libraries(${PROJECT_NAME}_gps_node ${catkin_LIBRARIES})
+target_link_libraries(${PROJECT_NAME}_gps_node ${PROJECT_NAME}_ncom_utils ${catkin_LIBRARIES})
 set_target_properties(${PROJECT_NAME}_gps_node PROPERTIES OUTPUT_NAME gps_node PREFIX "")
 
 install(TARGETS ${PROJECT_NAME}_gps_node
