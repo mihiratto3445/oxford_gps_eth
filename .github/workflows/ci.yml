@@ -37,8 +37,15 @@ jobs:
               apt-get update
               rosdep update --include-eol-distros || rosdep update
               rosdep install --from-paths src --ignore-src -y
-              catkin_make_isolated --install -DCMAKE_BUILD_TYPE=Release
-              catkin_make_isolated --install -DCMAKE_BUILD_TYPE=Release --make-args tests
-              catkin_make_isolated --install -DCMAKE_BUILD_TYPE=Release --make-args run_tests -j1
+              ARGS="--install -DCMAKE_BUILD_TYPE=Release -DCATKIN_ENABLE_TESTING=ON"
+              catkin_make_isolated $ARGS
+              catkin_make_isolated $ARGS --make-args tests
+              catkin_make_isolated $ARGS --make-args run_tests -j1
+              # Every test that ran passed ...
               catkin_test_results --verbose build_isolated
+              # ... and every TEST() in tests/*.cpp actually ran (a target that was never
+              # built leaves no result file, which catkin_test_results does not notice)
+              PY=$(command -v python3 || command -v python)
+              $PY src/oxford_gps_eth/.github/scripts/check_test_results.py \
+                src/oxford_gps_eth/tests build_isolated/oxford_gps_eth/test_results
             '
