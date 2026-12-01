@@ -36,7 +36,14 @@ jobs:
               echo "ROS_DISTRO=$ROS_DISTRO"
               apt-get update
               rosdep update --include-eol-distros || rosdep update
-              rosdep install --from-paths src --ignore-src -y
+              # The rosdep database no longer resolves python-setuptools for the
+              # Python 2 distros (Kinetic, Melodic): install it from apt instead
+              SKIP_KEYS=""
+              if [ "$ROS_PYTHON_VERSION" = "2" ]; then
+                DEBIAN_FRONTEND=noninteractive apt-get install -y python-setuptools
+                SKIP_KEYS="--skip-keys=python-setuptools"
+              fi
+              rosdep install --from-paths src --ignore-src -y $SKIP_KEYS
               ARGS="--install -DCMAKE_BUILD_TYPE=Release -DCATKIN_ENABLE_TESTING=ON"
               catkin_make_isolated $ARGS
               catkin_make_isolated $ARGS --make-args tests

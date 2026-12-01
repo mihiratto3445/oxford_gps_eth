@@ -22,6 +22,9 @@
 // File under test
 #include "../src/ncom_utils.h"
 
+// ros::Time, for the throttled error logging in ncom_utils
+#include <ros/time.h>
+
 // Packet structure
 #include "../src/dispatch.h"
 
@@ -338,5 +341,8 @@ TEST(Recovery, interruptStormThenData)
 int main(int argc, char **argv)
 {
   testing::InitGoogleTest(&argc, argv);
+  // The library logs with ROS_ERROR_THROTTLE, which reads ros::Time::now(); without
+  // ros::init() (these tests need no master) the clock must be initialised here
+  ros::Time::init();
   return RUN_ALL_TESTS();
 }

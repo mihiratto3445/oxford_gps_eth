@@ -200,11 +200,20 @@ TEST(Main, fix)
   const ros::WallDuration DURATION(0.2);
   memset(&packet, 0x00, sizeof(packet));
 
-  // Send valid packet
+  // A longitude outside +/-pi rad is corrupt data and must be discarded
   packet.nav_status = 4;
   packet.latitude = 1.23456789012345;
   packet.longitude = 9.87654321098765;
   packet.altitude = 1.234567;
+  fixPacket(packet);
+  ASSERT_TRUE(sendPacket(packet));
+  EXPECT_FALSE(waitForMsgs(DURATION));
+  EXPECT_FALSE(g_msg_fix.valid());
+  EXPECT_FALSE(g_msg_vel.valid());
+  EXPECT_FALSE(g_msg_imu.valid());
+
+  // Send valid packet
+  packet.longitude = -2.87654321098765;
   fixPacket(packet);
   ASSERT_TRUE(sendPacket(packet));
   EXPECT_TRUE(waitForMsgs(DURATION));
